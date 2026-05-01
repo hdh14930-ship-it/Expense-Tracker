@@ -1,47 +1,135 @@
-Expense Tracker (Трекер расходов)
+import tkinter as tk
+from tkinter import ttk, messagebox
+import json
+import os
+from datetime import datetime
 
-Создать GUI-приложение «Expense Tracker» для отслеживания личных расходов с фильтрацией, подсчётом суммы за период, JSON и Git.
+CATEGORIES = ['Еда', 'Транспорт', 'Развлечения', 'Другое']
+DATA_FILE = 'expenses.json'
 
-Пошаговая инструкция:
+def is_valid_date(date_text):
+    try:
+        datetime.strptime(date_text, '%Y-%m-%d')
+        return True
+    except ValueError:
+        return False
 
-1. Создайте форму с полями:
+class ExpenseTracker:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Трекер расходов")
 
-○ Сумма
+        # Ввод суммы
+        tk.Label(root, text="Сумма:").grid(row=0, column=0)
+        self.amount_var = tk.StringVar()
+        tk.Entry(root, textvariable=self.amount_var).grid(row=0, column=1)
 
-○ Категория (например, еда, транспорт, развлечения)
+        # Категория
+        tk.Label(root, text="Категория:").grid(row=1, column=0)
+        self.category_var = tk.StringVar()
+        self.category_combo = ttk.Combobox(root, textvariable=self.category_var, values=CATEGORIES, state="readonly")
+        self.category_combo.grid(row=1, column=1)
+        self.category_combo.current(0)
 
-○ Дата
+        # Дата
+        tk.Label(root, text="Дата (ГГГГ-ММ-ДД):").grid(row=2, column=0)
+        self.date_var = tk.StringVar()
+        tk.Entry(root, textvariable=self.date_var).grid(row=2, column=1)
 
-2. Добавьте кнопку «Добавить расход», которая добавляет запись в таблицу.
+        # Кнопка добавить
+        tk.Button(root, text="Добавить расход", command=self.add_expense).grid(row=3, column=0, columnspan=2, pady=10)
 
-3. Реализуйте подсчёт суммы расходов за выбранный период.
+        # Фильтры
+        tk.Label(root, text="Фильтр по дате (ГГГГ-ММ-ДД):").grid(row=0, column=2)
+        self.filter_date_var = tk.StringVar()
+        tk.Entry(root, textvariable=self.filter_date_var).grid(row=0, column=3)
 
-4. Добавьте фильтрацию:
+        tk.Label(root, text="Фильтр по категории:").grid(row=1, column=2)
+        self.filter_category_var = tk.StringVar()
+        filter_categories = ['Все'] + CATEGORIES
+        self.filter_category_combo = ttk.Combobox(root, textvariable=self.filter_category_var, values=filter_categories, state="readonly")
+        self.filter_category_combo.grid(row=1, column=3)
+        self.filter_category_combo.current(0)
 
-○ По категории
+        tk.Button(root, text="Применить фильтр", command=self.apply_filter).grid(row=2, column=2, columnspan=2, pady=10)
+        tk.Button(root, text="Показать все", command=self.show_all).grid(row=3, column=2, columnspan=2, pady=5)
 
-○ По дате
+        # Таблица
+        columns = ("Сумма", "Категория", "Дата")
+        self.tree = ttk.Treeview(root, columns=columns, show='headings')
+        for col in columns:
+            self.tree.heading(col, text=col)
+        self.tree.grid(row=4, column=0, columnspan=4, pady=10)
 
-5. Сохраняйте и загружайте данные через JSON.
+        # Подсчет суммы
+        self.total_label = tk.Label(root, text="Общая сумма: 0")
+        self.total_label.grid(row=5, column=0, columnspan=4)
 
-6. Проверяйте корректность ввода:
+        # Загрузить и показать записи
+        self.expenses = []
+        self.load_data()
+        self.show_all()
 
-○ Сумма должна быть положительным числом.
+        # Сохранить при закрытии
+        self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
-○ Дата — в правильном формате.
+    def add_expense(self):
+        amount_text = self.amount_var.get()
+        category = self.category_var.get()
+        date = self.date_var.get()
+        if not amount_text.replace('.', '', 1).isdigit() or float(amount_text) <= 0:
+            messagebox.showerror("Ошибка", "Некорректная сумма")
+            return
+        if not is_valid_date(date):
+            messagebox.showerror("Ошибка", "Некорректная дата (формат ГГГГ-ММ-ДД)")
+            return
+        expense = {
+            "amount": float(amount_text),
+            "category": category,
+            "date": date
+        }
+        self.expenses.append(expense)
+        self.save_data()
+        self.show_all()
+        self.amount_var.set("")
+        self.date_var.set("")
 
-7. Используйте Git:
+    def show_all(self):
+        self.show_expenses(self.expenses)
 
-○ Создайте репозиторий.
+    def apply_filter(self):
+        filtered = self.expenses
+        date_filter = self.filter_date_var.get()
+        category_filter = self.filter_category_var.get()
+        if date_filter:
+            filtered = [e for e in filtered if e['date'] == date_filter]
+        if category_filter and category_filter != 'Все':
+            filtered = [e for e in filtered if e['category'] == category_filter]
+        self.show_expenses(filtered)
 
-○ Добавьте .gitignore.
+    def show_expenses(self, expenses_list):
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+        total = 0
+        for exp in expenses_list:
+            self.tree.insert('', tk.END, values=(exp['amount'], exp['category'], exp['date']))
+            total += exp['amount']
+        self.total_label.config(text=f"Общая сумма: {total}")
 
-8. Напишите README (в формате .txt, .md или .docx), в котором укажите:
+    def save_data(self):
+        with open(DATA_FILE, 'w', encoding='utf-8') as f:
+            json.dump(self.expenses, f, ensure_ascii=False, indent=2)
 
-○ Имя и фамилию автора
+    def load_data(self):
+        if os.path.exists(DATA_FILE):
+            with open(DATA_FILE, 'r', encoding='utf-8') as f:
+                self.expenses = json.load(f)
 
-○ Описание программы
+    def on_close(self):
+        self.save_data()
+        self.root.destroy()
 
-○ Как использовать
-
-○ Примеры использования (возможные тесты — по желанию)
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = ExpenseTracker(root)
+    root.mainloop()
